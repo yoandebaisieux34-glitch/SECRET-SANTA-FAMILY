@@ -71,13 +71,10 @@ summary { cursor: pointer }
 <script>
 "use strict";
 // Renseigner les deux valeurs publiques avant de mettre ce fichier en ligne.
-const SUPABASE_URL = "https://VOTRE-PROJET.supabase.co";
-const SUPABASE_KEY = "sb_publishable_A_REMPLACER";
 const SUPABASE_URL = "https://nyfkpqzvuwysfwiqglqa.supabase.co";
 const SUPABASE_KEY = "sb_publishable_uyQG3f6qDLbic74Z0tLB-g_RCWlMc23";
 
 const byId = id => document.getElementById(id);
-const eventId = new URLSearchParams(location.search).get("groupe");
 const eventId = new URLSearchParams(location.search).get("groupe") || "300c9677-93e6-4e64-82d2-b89e15a9d90a";
 const storageKey = "secret-santa:" + SUPABASE_URL + ":" + eventId;
 const progress = byId("progress");
