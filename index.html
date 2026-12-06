@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Secret Santa à neuf</title>
+<style>
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; min-height: 100vh; background: #102a24; color: #242f29; font: 1rem/1.5 system-ui, sans-serif }
+main { max-width: 39rem; margin: auto; padding: 3rem 1rem }
+header { color: #fff8e9; margin-bottom: 1.5rem }
+h1, h2 { font-family: Georgia, serif; line-height: 1.15; margin: 0 0 .65rem; overflow-wrap: anywhere }
+h1 { font-size: clamp(2.6rem, 8vw, 4.5rem) }
+h2 { font-size: 1.9rem }
+p { margin: .5rem 0 1.2rem }
+section { background: #fff8e9; border-radius: 1.25rem; padding: clamp(1.2rem, 5vw, 2.25rem); border-top: .45rem solid #bd795a }
+label { display: block; font-weight: 650 }
+input, button { font: inherit; border-radius: .55rem }
+input { display: block; margin: .3rem 0 1rem; width: 100%; background: #fffdf7; border: 1px solid #84786c; padding: .65rem }
+button { cursor: pointer; border: 1px solid transparent; background: #8d293a; color: white; font-weight: 700; padding: .65rem .95rem }
+button:disabled { opacity: .6; cursor: wait }
+:focus-visible { outline: 3px solid #a34a15; outline-offset: 3px }
+#error { color: #8d293a; font-weight: 700 }
+#progress { color: #47574d; font-weight: 700 }
+.recipient { padding: .85rem 1rem; background: #eedbc9; border-radius: .55rem; overflow-wrap: anywhere }
+details { margin-top: 1.25rem }
+summary { cursor: pointer }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Secret Santa</h1>
+    <p>Le tirage démarre automatiquement à la neuvième inscription.</p>
+  </header>
+  <section>
+    <p id="progress" role="status">Connexion au tirage…</p>
+    <p id="error" role="alert" hidden></p>
+    <form id="signup" hidden>
+      <h2>Participer</h2>
+      <label for="name">Ton prénom</label>
+      <input id="name" required maxlength="40" autocomplete="given-name">
+      <button type="submit">M’inscrire</button>
+    </form>
+    <div id="personal" hidden>
+      <h2 id="greeting"></h2>
+      <p id="waiting">Ton inscription est confirmée. Reviens sur ce lien avec le même navigateur pour découvrir ton résultat.</p>
+      <div id="finished" hidden>
+        <p>Le tirage est terminé. Ton résultat est prêt.</p>
+        <button id="toggle" type="button" aria-controls="recipient" aria-expanded="false">Découvrir mon destinataire</button>
+        <p id="recipient" class="recipient" hidden></p>
+      </div>
+      <details>
+        <summary>Mon code de secours</summary>
+        <p>Garde ce code pour retrouver ton résultat sur un autre navigateur. Il donne accès à ton résultat.</p>
+        <input id="backup" readonly aria-label="Code de secours">
+      </details>
+    </div>
+    <details id="recovery" hidden>
+      <summary>J’ai déjà participé</summary>
+      <form id="recover">
+        <label for="recovery-code">Mon code de secours</label>
+        <input id="recovery-code" required minlength="64" maxlength="64" autocapitalize="off" autocomplete="off" spellcheck="false">
+        <button type="submit">Retrouver mon inscription</button>
+      </form>
+    </details>
+  </section>
+</main>
+<script>
+"use strict";
+// Renseigner les deux valeurs publiques avant de mettre ce fichier en ligne.
+const SUPABASE_URL = "https://nyfkpqzvuwysfwiqglqa.supabase.co";
+const SUPABASE_KEY = "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_uyQG3f6qDLbic74Z0tLB-g_RCWlMc23";
+
+const byId = id => document.getElementById(id);
+const eventId = new URLSearchParams(location.search).get("groupe");
+const storageKey = "secret-santa:" + SUPABASE_URL + ":" + eventId;
+const progress = byId("progress");
+const error = byId("error");
+const signup = byId("signup");
+const recover = byId("recover");
+const recipient = byId("recipient");
+const toggle = byId("toggle");
+const messages = {
+  unknown_event: "Ce groupe est introuvable. Vérifie le lien reçu.",
+  invalid_name: "Saisis un prénom de 1 à 40 caractères.",
+  invalid_token: "Vérifie ton code de secours.",
+  duplicate_name: "Ce prénom est déjà utilisé. Ajoute l’initiale de ton nom.",
+  closed: "Les neuf places sont déjà prises.",
+  network: "Impossible de joindre le tirage. Réessaie dans un instant."
+};
+
+let token = null;
+try { token = localStorage.getItem(storageKey); } catch { /* Storage may be disabled. */ }
