@@ -71,11 +71,14 @@ summary { cursor: pointer }
 <script>
 "use strict";
 // Renseigner les deux valeurs publiques avant de mettre ce fichier en ligne.
+const SUPABASE_URL = "https://VOTRE-PROJET.supabase.co";
+const SUPABASE_KEY = "sb_publishable_A_REMPLACER";
 const SUPABASE_URL = "https://nyfkpqzvuwysfwiqglqa.supabase.co";
-const SUPABASE_KEY = "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_uyQG3f6qDLbic74Z0tLB-g_RCWlMc23";
+const SUPABASE_KEY = "sb_publishable_uyQG3f6qDLbic74Z0tLB-g_RCWlMc23";
 
 const byId = id => document.getElementById(id);
 const eventId = new URLSearchParams(location.search).get("groupe");
+const eventId = new URLSearchParams(location.search).get("groupe") || "300c9677-93e6-4e64-82d2-b89e15a9d90a";
 const storageKey = "secret-santa:" + SUPABASE_URL + ":" + eventId;
 const progress = byId("progress");
 const error = byId("error");
@@ -94,3 +97,133 @@ const messages = {
 
 let token = null;
 try { token = localStorage.getItem(storageKey); } catch { /* Storage may be disabled. */ }
+let busy = false;
+let recipientName = null;
+let completed = false;
+
+function showError(message) {
+  error.textContent = message;
+  error.hidden = false;
+}
+
+function remember(value) {
+  token = value;
+  try { localStorage.setItem(storageKey, token); } catch { /* The recovery code is still available. */ }
+}
+
+async function request(args = {}) {
+  const response = await fetch(SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/secret_santa", {
+    method: "POST",
+    headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_event: eventId, p_token: token, ...args }),
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error("network");
+  return response.json();
+}
+
+function render(state) {
+  progress.textContent = state.count + " / 9 inscrits";
+  signup.hidden = Boolean(state.name || state.drawn);
+  byId("recovery").hidden = Boolean(state.name);
+  byId("personal").hidden = !state.name;
+  byId("waiting").hidden = Boolean(state.recipient);
+  byId("finished").hidden = !state.recipient;
+  completed = state.drawn;
+  if (state.name) {
+    byId("greeting").textContent = "Bonjour " + state.name + " !";
+    byId("backup").value = token;
+  } else if (state.drawn) {
+    progress.textContent += " · Tirage terminé";
+  }
+  recipientName = state.recipient;
+}
+
+async function refresh() {
+  if (busy) return;
+  busy = true;
+  try {
+    const state = await request();
+    if (state.error) {
+      showError(messages[state.error]);
+      return;
+    }
+    if (progress.textContent === "Connexion au tirage…") error.hidden = true;
+    render(state);
+  } catch {
+    showError(messages.network);
+  } finally {
+    busy = false;
+  }
+}
+
+function bindForm(form, action) {
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (busy) return;
+    busy = true;
+    const button = form.querySelector("button");
+    button.disabled = true;
+    error.hidden = true;
+    try { await action(); } catch { showError(messages.network); }
+    finally {
+      busy = false;
+      button.disabled = false;
+    }
+  });
+}
+
+bindForm(signup, async () => {
+  if (!token) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    remember(Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join(""));
+  }
+  const state = await request({ p_name: byId("name").value });
+  if (state.error) showError(messages[state.error]);
+  else render(state);
+});
+
+bindForm(recover, async () => {
+  const value = byId("recovery-code").value.trim().toLowerCase();
+  const state = await request({ p_token: value });
+  if (state.error || !state.name) {
+    showError("Ce code de secours ne correspond pas à une inscription de ce groupe.");
+    return;
+  }
+  remember(value);
+  byId("recovery-code").value = "";
+  render(state);
+});
+
+function hideResult() {
+  recipient.textContent = "";
+  recipient.hidden = true;
+  toggle.textContent = "Découvrir mon destinataire";
+  toggle.setAttribute("aria-expanded", "false");
+}
+
+toggle.addEventListener("click", () => {
+  if (!recipient.hidden) { hideResult(); return; }
+  recipient.textContent = "Tu offres un cadeau à " + recipientName + ".";
+  recipient.hidden = false;
+  toggle.textContent = "Masquer mon destinataire";
+  toggle.setAttribute("aria-expanded", "true");
+});
+
+if (SUPABASE_KEY === "sb_publishable_A_REMPLACER") {
+  progress.textContent = "Configuration requise";
+  showError("Renseigne l’URL et la clé publique Supabase dans index.html.");
+} else if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(eventId ?? "")) {
+  progress.textContent = "Lien de groupe requis";
+  showError("Ouvre le lien de ton groupe Secret Santa.");
+} else {
+  refresh();
+  setInterval(() => { if (!document.hidden && !completed) refresh(); }, 5000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hideResult();
+    else if (!completed) refresh();
+  });
+}
+</script>
+</body>
+</html>
